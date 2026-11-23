@@ -106,6 +106,16 @@ details summary{font-family:var(--font-display);font-weight:800;cursor:pointer;f
 .guide img{display:block;width:100%;max-width:640px;margin:0 auto 12px;border-radius:12px;border:1px solid var(--border);}
 .guide .mini{position:sticky;top:0;margin-bottom:10px;}
 
+
+.day-status{font-size:12px;color:var(--muted);margin:8px 0 0;}
+.day-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+.day-tools input{font:inherit;min-width:0;border:1px solid var(--border);border-radius:9px;padding:7px;background:var(--bg);color:var(--fg);}
+.day-history{display:flex;gap:7px;overflow:auto;padding:8px 0 0;}
+.day-history button{white-space:nowrap;font-size:12px;}
+.day-history button.selected{background:var(--accent);color:white;}
+.day-notice{padding:10px;background:var(--accent-tint);border-radius:10px;font-size:13px;margin-top:10px;}
+.day-error{background:#fff0f0;color:#9b1c1c;padding:10px;border-radius:8px;font-size:13px;}
+
 </style>
 </head>
 <body>
@@ -114,13 +124,37 @@ details summary{font-family:var(--font-display);font-weight:800;cursor:pointer;f
   <div><h1>تقرير التجهيز</h1><p>الصق التقرير وهيترتب لوحده</p></div>
 </header>
 <main>
+  <section class="card" id="daysCard">
+    <div class="row"><label for="reportDay">تقارير يوم بيوم</label><span class="chip" id="dayBadge"></span></div>
+    <div class="day-tools"><input type="date" id="reportDay" aria-label="تاريخ التقرير"><button class="mini" id="goToday">النهارده</button></div>
+    <p class="day-status">يوم جديد تلقائي الساعة ١٢ بالليل بتوقيت القاهرة.</p>
+    <p class="day-status" id="saveStatus" role="status"></p>
+    <div id="storageError" class="day-error" hidden role="alert"></div>
+    <div class="day-history" id="dayHistory" aria-label="الأيام المحفوظة"></div>
+    <div class="day-notice" id="legacyNotice" hidden>
+      <b>تقريرك القديم محفوظ من غير تاريخ</b>
+      <p style="margin:5px 0">اختار يومه الصحيح فوق، وبعدها ضيفه كتقرير مستقل. الأصل محفوظ كمان كنسخة أمان.</p>
+      <details><summary>عرض النص القديم</summary><pre id="legacyText" style="white-space:pre-wrap;max-height:160px;overflow:auto;font:inherit"></pre></details>
+      <button class="mini" id="assignLegacy" style="margin-top:8px">إضافة التقرير القديم لليوم المختار</button>
+    </div>
+    <details style="margin-top:10px"><summary style="font-size:13px">النسخ الاحتياطي</summary>
+      <p class="day-status">الحفظ على الموبايل والمتصفح ده بس، مش سحابي. نزّل نسخة أمان قبل مسح بيانات المتصفح أو تغيير الجهاز.</p>
+      <div class="day-tools" style="margin-top:8px"><button class="mini" id="exportDays">تنزيل نسخة أمان</button><button class="mini" id="importDays">استيراد نسخة أمان</button></div>
+      <input type="file" id="importFile" accept="application/json,.json" hidden>
+    </details>
+  </section>
   <section class="card">
-    <div class="row"><label for="src">الصق التقرير هنا</label>
+    <div class="row"><label for="src">تقرير جديد (مسودة)</label>
       <div style="display:flex;gap:6px"><button class="mini" id="btnPaste">لصق</button><button class="mini" id="btnClear">مسح</button></div>
     </div>
-    <textarea id="src" placeholder="الصق التقرير زي ما هو..." spellcheck="false"></textarea>
+    <textarea id="src" placeholder="الصق التقرير، وبعدها اضغط إضافة التقرير لليوم" spellcheck="false"></textarea>
+    <button class="bigbtn" id="addReport">إضافة التقرير لليوم</button>
+    <p class="day-status">المسودة محفوظة، لكنها مش داخلة في الإجمالي إلا لما تضيفها.</p>
+    <div id="draftWarning" class="day-notice" hidden role="alert"></div>
   </section>
+  <section class="card" id="reportsCard"><div class="row"><label>تقارير اليوم المضافة</label><span class="chip" id="reportCount">0 تقارير</span></div><div id="reportList"></div><div id="emptyReports" class="day-status">لسه مفيش تقارير مضافة لليوم ده.</div></section>
   <section class="card" id="summary" hidden></section>
+  <section class="card" id="weightTotals" hidden></section>
   <details class="card" id="previewCard" hidden>
     <summary>شوف التقرير بعد الترتيب (دوس على أي بند يفتح في العرض)</summary>
     <div id="preview"></div>
@@ -178,17 +212,33 @@ let _id = 0;
 function parseReport(text){
   const entries = [], bad = [];
   let header = null, orderName = null, orderCount = 0;
+  let weightHeading = null;
   const closeOrder = () => {
     if(orderName && orderCount === 0) entries.push({ id:'e'+(++_id), kind:'order', order:orderName, color:'', value:null, vtype:'count', raw:orderName });
     orderName = null; orderCount = 0;
   };
   digits(String(text || '')).split(/\r?\n/).forEach(rawLine => {
     const line = rawLine.replace(/[*_~`]/g,'').replace(/[\u200e\u200f\u202a-\u202e]/g,'').replace(/\u0640/g,'').replace(/\s+/g,' ').trim();
-    if(!line){ closeOrder(); return; }
+    if(!line){ closeOrder(); weightHeading = null; return; }
     const n = norm(line);
 
     // عناوين أقسام بتتخطى (مثلاً "الاسطوانات" أو "كراتين صافي 10 كيلو...")
-    if(/^(ال)?(اسطوانات|كراتين|فلنشات|تقرير)(\s|$|:)/.test(n)) return;
+    if(/^(ال)?(اسطوانات|كراتين|فلنشات|تقرير)(\s|$|:)/.test(n)){ weightHeading = null; return; }
+
+    // الوزن المنفصل يتبع عنوان الصنف السابق فقط، وكل سطر شوال مستقل.
+    const weightOnly = line.match(/^(\d+(?:\.\d+)?)\s*(?:كيلو|كجم|كغ|kg)?$/i);
+    if(weightOnly){
+      if(!weightHeading){ bad.push(line); return; }
+      if(weightHeading.placeholder){
+        const pos = entries.indexOf(weightHeading.placeholder);
+        if(pos >= 0) entries.splice(pos, 1);
+        weightHeading.placeholder = null;
+      }
+      entries.push({ ...weightHeading.base, id:'e'+(++_id), kind:'roll',
+        value:Number(weightOnly[1]), vtype:'weight', raw:line });
+      return;
+    }
+    weightHeading = null;
 
     // شريط كود 64 عدد 50 بكرة
     // فلنشات: أي سطر فيه قائم / قايم / صافي — الرقم = عدد البكر في الشوال، و ...2 = عدد الأشولة
@@ -241,7 +291,11 @@ function parseReport(text){
         else { color = words.join(' '); }
       }
       if(!item){ bad.push(line); return; }
-      entries.push(Object.assign(base, { kind:'carton', item, color:pretty(color), value, vtype:'count' }));
+      const carton = Object.assign(base, { kind:'carton', item, color:pretty(color), value, vtype:'count' });
+      entries.push(carton);
+      if(value == null){
+        weightHeading = { base:{ size, sizeNum, unit, item, color:pretty(color) }, placeholder:carton };
+      }
       return;
     }
 
@@ -291,6 +345,24 @@ function organize(entries){
 }
 function flatten(sections){ const out = []; sections.forEach(s => s.groups.forEach(g => g.rows.forEach(r => out.push(r)))); return out; }
 
+function sectionTotals(entries){
+  const totals = new Map();
+  entries.forEach(e => {
+    if(e.value == null || !Number.isFinite(e.value)) return;
+    let unit, amount;
+    if(e.kind === 'roll' && e.vtype === 'weight'){ unit='كيلو'; amount=Math.round(e.value*1000); }
+    else if(e.kind === 'roll' && e.vtype === 'rollcount'){ unit='أسطوانة'; amount=e.value; }
+    else if(e.kind === 'carton'){ unit='كرتونة'; amount=e.value; }
+    else if(e.kind === 'flancha' || e.kind === 'ribbon'){ unit='بكرة'; amount=e.value*(e.sacks || 1); }
+    else return;
+    const key = JSON.stringify([e.kind,norm(e.item || ''),norm(e.color || ''),e.size || '',e.mode || '',e.code || '',unit]);
+    if(!totals.has(key)) totals.set(key,{kind:e.kind,item:e.item || (e.code ? 'شريط رقم '+e.code:''),color:e.color || '',size:e.size || '',mode:e.mode || '',unit,amount:0,rows:0,sacks:0});
+    const t=totals.get(key);t.amount+=amount;t.rows++;t.sacks+=(e.sacks || 1);
+  });
+  return [...totals.values()];
+}
+function weightTotals(entries){ return sectionTotals(entries).filter(t=>t.unit==='كيلو').map(t=>({...t,grams:t.amount,bags:t.rows})); }
+
 function fmtVal(e){
   if(e.value == null) return '';
   if(e.vtype === 'weight') return e.value.toFixed(3);
@@ -328,6 +400,49 @@ function toText(sections){
 
 </script>
 <script>
+/* Additive v2 archive: confirmed reports and separate unsummed drafts. */
+const TWH_DAY_KEY='twh_daily_v2', TWH_BACKUP_KEY='twh_legacy_backup_v1';
+function cairoDay(now=new Date()){
+ const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Cairo',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(now);
+ const get=t=>parts.find(p=>p.type===t).value;return `${get('year')}-${get('month')}-${get('day')}`;
+}
+function validDay(day){if(!/^\d{4}-\d{2}-\d{2}$/.test(day))return false;const d=new Date(day+'T12:00:00Z');return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===day;}
+function reportFingerprint(text){return digits(String(text)).replace(/[\u200e\u200f\u202a-\u202e]/g,'').replace(/\r/g,'').split('\n').map(l=>l.trim().replace(/\s+/g,' ')).filter(Boolean).join('\n');}
+function validateArchive(value){
+ if(!value || ![1,2].includes(value.version)||!value.days||typeof value.days!=='object'||Array.isArray(value.days))throw Error('invalid archive');
+ const days={};
+ for(const [day,r] of Object.entries(value.days)){
+  if(!validDay(day)||!r)throw Error('invalid day');
+  if(value.version===1){if(typeof r.text!=='string')throw Error('invalid old text');days[day]={reports:r.text.trim()?[{id:'migrated-'+day,text:r.text,createdAt:String(r.updatedAt||'')}]:[],draft:'',updatedAt:String(r.updatedAt||'')};continue;}
+  if(!Array.isArray(r.reports)||typeof r.draft!=='string')throw Error('invalid record');
+  const ids=new Set();
+  const reports=r.reports.map(p=>{if(!p||typeof p.id!=='string'||!p.id||ids.has(p.id)||typeof p.text!=='string'||typeof p.createdAt!=='string')throw Error('invalid report');ids.add(p.id);return {id:p.id,text:p.text,createdAt:p.createdAt};});
+  days[day]={reports,draft:r.draft,updatedAt:String(r.updatedAt||'')};
+ }
+ let legacy=null;
+ if(value.legacy!=null){if(typeof value.legacy.text!=='string')throw Error('invalid legacy');legacy={text:value.legacy.text,capturedAt:String(value.legacy.capturedAt||''),assignedTo:value.legacy.assignedTo==null?null:String(value.legacy.assignedTo)};if(legacy.assignedTo&&!validDay(legacy.assignedTo))throw Error('invalid legacy date');}
+ return {version:2,days,legacy};
+}
+function createDayStore(storage){
+ const read=()=>{const raw=storage.getItem(TWH_DAY_KEY);return raw==null?null:validateArchive(JSON.parse(raw));};
+ const write=d=>{storage.setItem(TWH_DAY_KEY,JSON.stringify(d));return d;};
+ const stamp=()=>new Date().toISOString();
+ const record=(d,day)=>d.days[day]||(d.days[day]={reports:[],draft:'',updatedAt:stamp()});
+ const check=day=>{if(!validDay(day))throw Error('invalid day');};
+ const id=()=>typeof crypto!=='undefined'&&crypto.randomUUID?crypto.randomUUID():'r-'+Date.now()+'-'+Math.random().toString(36).slice(2);
+ return {
+  read,
+  init(){const current=read();if(current)return current;const old=storage.getItem('twh_daily_v1');if(old!=null)return write(validateArchive(JSON.parse(old)));const text=storage.getItem('twh_simple_text')||'',capturedAt=stamp();if(storage.getItem(TWH_BACKUP_KEY)==null)storage.setItem(TWH_BACKUP_KEY,JSON.stringify({version:1,capturedAt,text,position:storage.getItem('twh_simple_pos'),rotation:storage.getItem('twh_simple_rot')}));return write({version:2,days:{},legacy:text?{text,capturedAt,assignedTo:null}:null});},
+  save(day,text){check(day);if(typeof text!=='string')throw Error('invalid text');const d=read(),r=record(d,day);r.draft=text;r.updatedAt=stamp();return write(d);},
+  add(day,text,allowDuplicate=false){check(day);if(typeof text!=='string'||!text.trim())throw Error('empty');const d=read(),r=record(d,day);if(!allowDuplicate&&r.reports.some(p=>reportFingerprint(p.text)===reportFingerprint(text)))throw Error('duplicate');r.reports.push({id:id(),text,createdAt:stamp()});r.draft='';r.updatedAt=stamp();return write(d);},
+  remove(day,reportId){check(day);const d=read(),r=record(d,day);const i=r.reports.findIndex(p=>p.id===reportId);if(i<0)throw Error('not found');r.reports.splice(i,1);r.updatedAt=stamp();return write(d);},
+  assignLegacy(day){check(day);const d=read();if(!d.legacy||d.legacy.assignedTo)throw Error('no legacy');const r=record(d,day);if(r.reports.some(p=>reportFingerprint(p.text)===reportFingerprint(d.legacy.text)))throw Error('duplicate');r.reports.push({id:id(),text:d.legacy.text,createdAt:stamp()});d.legacy.assignedTo=day;return write(d);},
+  importData(raw){const incoming=validateArchive(JSON.parse(raw)),current=read();for(const [day,r] of Object.entries(incoming.days)){if(current.days[day]&&JSON.stringify(current.days[day])!==JSON.stringify(r))throw Error('day conflict');}if(incoming.legacy&&current.legacy&&incoming.legacy.text!==current.legacy.text)throw Error('legacy conflict');return write({...current,days:{...incoming.days,...current.days},legacy:current.legacy||incoming.legacy});}
+ };
+}
+
+</script>
+<script>
 (function(){
   const $ = id => document.getElementById(id);
   const KEY_TEXT = 'twh_simple_text', KEY_POS = 'twh_simple_pos', KEY_ROT = 'twh_simple_rot';
@@ -340,10 +455,123 @@ function toText(sections){
 
   function toast(msg){ const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 1700); }
 
+  let dayStore, archive, selectedDay = cairoDay(), observedToday = cairoDay(), archiveReady = false;
+  function storageProblem(message){ $('storageError').hidden=false; $('storageError').textContent=message; $('saveStatus').textContent='التغييرات مش محفوظة. انسخ النص أو نزّل نسخة أمان.'; }
+  function saveDraft(){
+    if(!archiveReady) return false;
+    try { archive=dayStore.save(selectedDay,$('src').value); $('storageError').hidden=true; $('saveStatus').textContent='المسودة والتقارير محفوظة ليوم '+selectedDay+' على الجهاز ده'; renderDays(); return true; }
+    catch(e){ storageProblem('تعذّر الحفظ. ممكن مساحة التخزين خلصت أو الحفظ مقفول. النص لسه موجود قدامك، ما تقفلش الصفحة قبل ما تنسخه.'); return false; }
+  }
+  function renderDays(){
+    $('reportDay').value=selectedDay;
+    $('dayBadge').textContent=selectedDay===cairoDay() ? 'النهارده':'يوم سابق';
+    $('dayHistory').innerHTML=Object.keys(archive.days).filter(d=>archive.days[d].reports.length || archive.days[d].draft.trim()).sort().reverse().map(d=>`<button class="mini${d===selectedDay?' selected':''}" data-day="${d}">${d}</button>`).join('');
+    const legacy=archive.legacy;
+    $('legacyNotice').hidden=!legacy || !!legacy.assignedTo;
+    $('legacyText').textContent=legacy ? legacy.text:'';
+  }
+  function changeDay(day){
+    if(!validDay(day)){ $('reportDay').value=selectedDay;return; }
+    clearTimeout(debounce);
+    if(!saveDraft()){ $('reportDay').value=selectedDay;return; }
+    $('draftWarning').hidden=true;
+    selectedDay=day;
+    $('src').value=archive.days[day] ? archive.days[day].draft:'';
+    idx=0;lsSet(KEY_POS,'0');
+    if($('disp').classList.contains('show')) close();
+    renderDays();run();
+  }
+  function checkMidnight(){
+    if(!archiveReady) return;
+    const today=cairoDay();
+    if(today===observedToday) return;
+    if(selectedDay===observedToday){
+      changeDay(today);
+      if(selectedDay!==today) return;
+      toast('بدأ يوم جديد. تقرير امبارح محفوظ.');
+    }
+    observedToday=today;
+  }
+  function initDays(){
+    try {
+      dayStore=createDayStore(localStorage);archive=dayStore.init();archiveReady=true;
+      $('src').value=archive.days[selectedDay] ? archive.days[selectedDay].draft:'';
+      renderDays();
+    } catch(e){
+      archiveReady=false;$('src').value=lsGet(KEY_TEXT,'');
+      storageProblem('تعذّر فتح أرشيف الأيام. لم نمسح أي بيانات قديمة. احتفظ بنسخة من النص وتواصل للمساعدة.');
+      document.querySelectorAll('#daysCard button,#reportDay').forEach(b=>b.disabled=true);
+    }
+    run();
+  }
+  $('reportDay').addEventListener('change',()=>changeDay($('reportDay').value));
+  $('goToday').addEventListener('click',()=>changeDay(cairoDay()));
+  $('dayHistory').addEventListener('click',event=>{const b=event.target.closest('[data-day]');if(b) changeDay(b.dataset.day);});
+  $('assignLegacy').addEventListener('click',()=>{
+    clearTimeout(debounce);
+    if(!confirm('تضيف التقرير القديم ليوم '+selectedDay+'؟ الأصل هيفضل محفوظ.')) return;
+    try{archive=dayStore.assignLegacy(selectedDay);run();renderDays();}
+    catch(e){storageProblem('ماقدرناش نضيف التقرير القديم. ممكن يكون موجود بالفعل. لم نستبدل أي تقرير.');}
+  });
+  $('exportDays').addEventListener('click',()=>{
+    clearTimeout(debounce);if(!saveDraft())return;
+    try{
+      const current=dayStore.read();
+      const blob=new Blob([JSON.stringify({...current,exportedAt:new Date().toISOString()},null,2)],{type:'application/json'});
+      const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='tawheed-backup-'+cairoDay()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);toast('نزّلت نسخة أمان للأيام المحفوظة');
+    }catch(e){storageProblem('تعذّر تنزيل النسخة. انسخ نص التقرير الحالي يدوياً.');}
+  });
+  $('importDays').addEventListener('click',()=>$('importFile').click());
+  $('importFile').addEventListener('change',async()=>{
+    const file=$('importFile').files[0];if(!file)return;
+    if(file.size>10*1024*1024){toast('الملف كبير جداً.');$('importFile').value='';return;}
+    clearTimeout(debounce);if(!saveDraft())return;
+    try{
+      const raw=await file.text();const incoming=validateArchive(JSON.parse(raw));
+      if(!confirm('تستورد '+Object.keys(incoming.days).length+' يوم؟ أي تعارض مع تقرير موجود هيوقف الاستيراد من غير تغيير.'))return;
+      archive=dayStore.importData(raw);$('src').value=archive.days[selectedDay]?.draft || '';run();renderDays();toast('تم الاستيراد من غير استبدال تقارير مختلفة');
+    }catch(e){storageProblem('لم يتم الاستيراد. الملف غير صالح أو فيه تقرير مختلف لنفس اليوم. بياناتك الحالية لم تتغير.');}
+    finally{$('importFile').value='';}
+  });
+  setInterval(checkMidnight,1000);
+  addEventListener('focus',checkMidnight);
+  addEventListener('pagehide',()=>{clearTimeout(debounce);saveDraft();});
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){clearTimeout(debounce);saveDraft();}else checkMidnight();});
+
+  function renderReports(reports){
+    $('reportCount').textContent=reports.length+' تقارير';
+    $('emptyReports').hidden=!!reports.length;
+    $('reportList').innerHTML=reports.map((p,i)=>`<div class="grp"><div class="row"><b>تقرير ${i+1}</b><button class="mini" data-remove="${esc(p.id)}">حذف</button></div><details><summary style="font-size:13px">عرض التقرير</summary><pre style="white-space:pre-wrap;max-height:220px;overflow:auto;font:inherit">${esc(p.text)}</pre></details></div>`).join('');
+  }
+  $('addReport').addEventListener('click',()=>{
+    checkMidnight();clearTimeout(debounce);
+    if(!archiveReady || !saveDraft())return;
+    const text=$('src').value;
+    const warning=$('draftWarning');warning.hidden=true;
+    if(!text.trim()){toast('الصق تقرير الأول');return;}
+    const result=parseReport(text);
+    if(!result.entries.length){warning.hidden=false;warning.textContent='التقرير مفيهوش بنود مفهومة. راجعه قبل الإضافة.';return;}
+    if(result.bad.length || result.entries.some(e=>e.value==null)){
+      if(!confirm('فيه سطور أو بنود ناقصة في التقرير. تضيفه للمراجعة؟ الإجمالي هيحسب البنود المفهومة فقط.'))return;
+    }
+    const duplicate=(archive.days[selectedDay]?.reports || []).some(p=>reportFingerprint(p.text)===reportFingerprint(text));
+    if(duplicate && !confirm('التقرير ده متضاف قبل كده في نفس اليوم. إضافته تاني هتضاعف إنتاجه في المجموع. تضيفه تاني فعلاً؟')){warning.hidden=false;warning.textContent='لم نضف التقرير المكرر. المسودة موجودة للمراجعة.';return;}
+    try{archive=dayStore.add(selectedDay,text,duplicate);$('src').value='';idx=0;run();renderDays();toast('اتضاف التقرير لإجمالي اليوم');}
+    catch(e){storageProblem('التقرير لم يضف. احتفظ بالمسودة وحاول بعد التأكد من مساحة الحفظ.');}
+  });
+  $('reportList').addEventListener('click',event=>{
+    const button=event.target.closest('[data-remove]');if(!button)return;
+    if(!confirm('تحذف التقرير ده من اليوم؟ هيتشال وزنه وعدده من الإجمالي. نزّل نسخة أمان لو هتحتاجه بعدين.'))return;
+    try{archive=dayStore.remove(selectedDay,button.dataset.remove);idx=0;run();renderDays();toast('اتحذف التقرير واتحدث الإجمالي');}
+    catch(e){storageProblem('لم نقدر نحذف التقرير. البيانات المحفوظة لم تتغير.');}
+  });
+
   function run(){
-    const text = $('src').value;
-    lsSet(KEY_TEXT, text);
-    const r = parseReport(text);
+    saveDraft();
+    const reports = archiveReady ? (archive.days[selectedDay]?.reports || []) : [];
+    const results = reports.map(report=>parseReport(report.text));
+    const r = {entries:results.flatMap(result=>result.entries),bad:results.flatMap(result=>result.bad)};
+    renderReports(reports);
     bad = r.bad;
     sections = organize(r.entries);
     sections.forEach(s => { if(s.key === 'order') s.groups.forEach((g, i) => g.rows.forEach(r => { r.gi = i; })); });
@@ -352,6 +580,25 @@ function toText(sections){
   }
 
   function render(){
+    const totals = sectionTotals(flat);
+    const totalCard = $('weightTotals');
+    totalCard.hidden = !totals.length;
+    const sectionNames = { roll:'الاسطوانات', carton:'الكراتين', flancha:'الفلنشات', ribbon:'الشرائط' };
+    let totalsHtml = '<h3 style="margin:0 0 8px;font-family:var(--font-display)">إجمالي إنتاج اليوم حسب الصنف والمقاس</h3>';
+    [...new Set(totals.map(t => t.kind))].forEach(kind => {
+      const rows=totals.filter(t=>t.kind===kind);
+      const units=[...new Set(rows.map(t=>t.unit))];
+      totalsHtml += `<div class="sec">${esc(sectionNames[kind] || kind)}</div>`;
+      units.forEach(unit=>{
+        const value=rows.filter(t=>t.unit===unit).reduce((sum,t)=>sum+t.amount,0);
+        totalsHtml += `<div class="chip" style="display:inline-block;margin-bottom:8px">الإجمالي: <b dir="ltr">${unit==='كيلو' ? (value/1000).toFixed(3):value}</b> ${esc(unit)}</div>`;
+      });
+      rows.forEach(t => {
+        totalsHtml += `<div class="grp"><h4>${esc([t.item,t.color,t.mode].filter(Boolean).join(' '))}</h4><div class="ent"><span>${t.size ? 'مقاس <b dir="ltr">'+esc(t.size)+'</b>' : 'الإجمالي'}</span><b><span dir="ltr">${t.unit==='كيلو' ? (t.amount/1000).toFixed(3):t.amount}</span> ${esc(t.unit)}</b></div>${t.unit==='بكرة' ? '<div class="day-status">'+t.sacks+' شوال، البكر × عدد الأشولة</div>':''}</div>`;
+      });
+    });
+    totalsHtml += '<p class="day-status">كل قسم بوحدته. الأعداد لا تتحول لكيلو، والبنود الناقصة لا تدخل الإجمالي.</p>';
+    totalCard.innerHTML = totalsHtml;
     const has = flat.length > 0 || bad.length > 0;
     $('summary').hidden = !has; $('previewCard').hidden = !flat.length;
     $('btnShow').disabled = !flat.length;
@@ -467,7 +714,7 @@ function toText(sections){
 
   /* ---------- أحداث ---------- */
   let debounce;
-  $('src').addEventListener('input', () => { clearTimeout(debounce); debounce = setTimeout(run, 250); });
+  $('src').addEventListener('beforeinput', checkMidnight); $('src').addEventListener('input', () => { $('draftWarning').hidden=true; saveDraft(); clearTimeout(debounce); debounce = setTimeout(run, 250); });
   $('btnPaste').addEventListener('click', async () => {
     try { const t = await navigator.clipboard.readText(); if(t){ $('src').value = t; lsSet(KEY_POS, '0'); run(); toast('اتلصق واتّرتب'); return; } } catch(e){}
     $('src').focus(); toast('اضغط ضغطة طويلة في الخانة واختار لصق');
@@ -490,8 +737,7 @@ function toText(sections){
   addEventListener('resize', applyRot);
   document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible' && $('disp').classList.contains('show')) req(); });
 
-  $('src').value = lsGet(KEY_TEXT, '');
-  run();
+  initDays();
   if('serviceWorker' in navigator){ addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {})); }
 })();
 
