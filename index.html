@@ -81,6 +81,7 @@ details summary{font-family:var(--font-display);font-weight:800;cursor:pointer;f
 .banner.ribbon{background:var(--plum);}
 .banner.flancha{background:var(--teal);}
 .banner .h-size{font-size:1.25em;}
+.banner.lightbg .h-pack{background:rgba(0,0,0,.12);}
 .banner .h-pack{font-size:.5em;background:rgba(255,255,255,.25);border-radius:999px;padding:.15em .8em;}
 .dot{display:inline-block;width:.7em;height:.7em;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.25);vertical-align:middle;margin-inline-start:.2em;}
 .valbox{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;justify-content:center;text-align:center;background:var(--surface);border:1px solid var(--border);border-radius:16px;overflow:hidden;container-type:size;padding:6px;}
@@ -520,7 +521,7 @@ function createDayStore(storage){
   const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch(e){ return d; } };
   const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch(e){} };
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const HEX = { 'اسود':'#1a1a1a','ابيض':'#ffffff','احمر':'#d62d2d','اخضر':'#2e9e4f','ازرق':'#2f6fd6','اصفر':'#f2c94c','كحلي':'#1d2b5c','لبني':'#8fc7ea','زيتي':'#6b6b2a','بترولي':'#1c6a78','رمادي':'#8a8a8a','بيج':'#d9c3a0','حمصي':'#9a7b4f','موف':'#8e5bb5','تركواز':'#2bb5b0','برتقالي':'#f08a24','فضي':'#c0c0c8','بني':'#6b4426','وردي':'#f0a0be' };
+  const HEX = { 'اسود':'#1a1a1a','ابيض':'#ffffff','احمر':'#d62d2d','اخضر':'#2e9e4f','ازرق':'#2f6fd6','اصفر':'#f2c94c','كحلي':'#1d2b5c','لبني':'#8fc7ea','زيتي':'#6b6b2a','بترولي':'#1c6a78','رمادي':'#8a8a8a','بيج':'#d9c3a0','حمصي':'#9a7b4f','موف':'#8e5bb5','تركواز':'#2bb5b0','برتقالي':'#f08a24','فضي':'#c0c0c8','بني':'#6b4426','وردي':'#f0a0be','سماوي':'#5ec8f2','ذهبي':'#d4a017','نبيتي':'#5a1a2e','بنفسجي':'#6a2c91','فوشيا':'#d81b82','خمري':'#7b1e3a','عسلي':'#c68a2e','جملي':'#c19a6b' };
   let sections = [], flat = [], dflat = [], repList = [], repPick = 'last', bad = [], idx = 0, wake = null;
   let toastT;
 
@@ -770,11 +771,11 @@ function createDayStore(storage){
   }
   const PACK = { roll:'اسطوانات', carton:'كراتين', flancha:'فلنشات' };
   function dot(c){ const h = HEX[norm(c)]; return h ? `<span class="dot" style="background:${h}"></span>` : ''; }
-  function headline(e){
+  function headline(e, noDot){
     if(e.kind === 'order') return `<span>${esc(e.order)}</span>`;
     if(e.kind === 'ribbon') return `<span>شريط رقم</span><span class="h-size">${esc(e.code)}</span>`;
     const color = e.color || (norm(e.item).startsWith('شريط') ? '' : 'أبيض');
-    return (e.size ? `<span class="h-size">${esc(e.size)}</span>` : '') + `<span>${esc(e.item)}</span>` + (color ? `<span>${esc(color)}${dot(color)}</span>` : '') + `<span class="h-pack">${e.cartons ? 'شوال' : PACK[e.kind]}</span>` + (e.kind === 'flancha' ? `<span class="h-pack">${esc(e.mode)}</span>` : '');
+    return (e.size ? `<span class="h-size">${esc(e.size)}</span>` : '') + `<span>${esc(e.item)}</span>` + (color ? `<span>${esc(color)}${noDot ? '' : dot(color)}</span>` : '') + `<span class="h-pack">${e.cartons ? 'شوال' : PACK[e.kind]}</span>` + (e.kind === 'flancha' ? `<span class="h-pack">${esc(e.mode)}</span>` : '');
   }
   function foot(){
     $('count').textContent = (idx + 1) + ' / ' + dflat.length + (repList.length > 1 && dflat[idx] && dflat !== flat ? ' · تقرير ' + dflat[idx].rno : '');
@@ -786,8 +787,16 @@ function createDayStore(storage){
   function show(){
     const e = dflat[idx], vb = $('valbox');
     $('banner').className = 'banner ' + e.kind;
-    $('banner').style.background = bannerBg(e);
-    $('banner').innerHTML = headline(e);
+    const bn = $('banner'), ch = (e.kind === 'roll' || e.kind === 'carton' || e.kind === 'flancha') && e.color ? HEX[norm(e.color)] : '';
+    bn.style.background = ch || bannerBg(e);
+    bn.style.color = ''; bn.classList.remove('lightbg');
+    if(ch){
+      const n = parseInt(ch.slice(1), 16), L = (0.299*(n>>16) + 0.587*((n>>8)&255) + 0.114*(n&255)) / 255;
+      bn.style.color = L > 0.6 ? '#1a1a1a' : '#fff';
+      if(L > 0.6) bn.classList.add('lightbg');
+      if(norm(e.color) === 'ابيض') bn.style.boxShadow = 'inset 0 0 0 3px #d9d4cc'; else bn.style.boxShadow = '';
+    } else bn.style.boxShadow = '';
+    bn.innerHTML = headline(e, !!ch);
     vb.className = 'valbox';
     if(e.kind === 'order'){
       vb.innerHTML = `<div class="vlbl">اللون</div><div class="vnum txt">${e.color ? esc(e.color) + dot(e.color) : '—'}</div>` + (e.value != null ? `<div class="vunit">${e.vtype === 'weight' ? 'الوزن ' + e.value.toFixed(3) + ' كيلو' : 'العدد ' + esc(String(e.value))}</div>` : '');
