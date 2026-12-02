@@ -253,7 +253,8 @@ function parseReport(text){
       closeOrder();
       const mode = MODES[norm(toks[mi])];
       const left = toks.slice(0, mi).join(' ').trim(), right = toks.slice(mi + 1).join(' ').trim();
-      const rm = right.match(/^(?:(\d+))?\s*(?:\.{2,}\s*(\d+))?$/);
+      const rm0 = right.match(/^(\d+)\s+(\d+)$/);
+      const rm = rm0 || right.match(/^(?:(\d+))?\s*(?:\.{2,}\s*(\d+))?$/);
       if(!rm || !left){ bad.push({ line, reason:'سطر فلنشة ناقص. لازم صنف قبل كلمة قائم/صافي، وعدد البكر بعدها.' }); return; }
       const sm = left.match(/^(\d+(?:\.\d+)?)\s*(سم|ج|مم)?\s*(.*)$/);
       const words = (sm ? sm[3] : left).split(' ').filter(Boolean);
@@ -586,7 +587,7 @@ function createDayStore(storage){
   $('reportList').addEventListener('click',event=>{
     const button=event.target.closest('[data-remove]');if(!button)return;
     if(!confirm('تحذف التقرير ده من اليوم؟ هيتشال وزنه وعدده من الإجمالي. نزّل نسخة أمان لو هتحتاجه بعدين.'))return;
-    try{archive=dayStore.remove(selectedDay,button.dataset.remove);idx=0;run();renderDays();toast('اتحذف التقرير واتحدث الإجمالي');}
+    try{archive=dayStore.remove(selectedDay,button.dataset.remove);idx=0;hideReview();run();renderDays();toast('اتحذف التقرير واتحدث الإجمالي');}
     catch(e){storageProblem('لم نقدر نحذف التقرير. البيانات المحفوظة لم تتغير.');}
   });
 
@@ -626,7 +627,7 @@ function createDayStore(storage){
     const has = flat.length > 0 || bad.length > 0;
     $('summary').hidden = !has; $('previewCard').hidden = !flat.length;
     $('btnShow').disabled = !flat.length;
-    if(!has){ return; }
+    if(!has){ $('summary').innerHTML=''; return; }
     const count = k => flat.filter(e => e.kind === k).length;
     let chips = '';
     if(count('roll')) chips += `<span class="chip">اسطوانات ${count('roll')}</span>`;
