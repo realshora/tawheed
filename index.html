@@ -194,7 +194,38 @@ details summary{font-family:var(--font-display);font-weight:800;cursor:pointer;f
 /* ===== محلّل التقرير: بياخد النص الملخبط ويطلّعه مرتّب ===== */
 const ITEMS = ['خفيف','سوبر','كروشيه','نسيج','سوبر خاص','نسيج خفيف','جاكار','فستونة جاكار','فستونة عادية','ساندوتش','قطن','فستونة'];
 const ITEM_ORDER = ['كروشيه','نسيج','نسيج خفيف','عروة','خفيف','سوبر','سوبر خاص','جاكار','فستونة جاكار','فستونة عادية','فستونة','ساندوتش','قطن'];
-const COLORS = ['اسود','ابيض','احمر','اخضر','ازرق','اصفر','كحلي','لبني','زيتي','بترولي','رمادي','بيج','حمصي','موف','تركواز','برتقالي','فضي','بني','وردي','عنابي','سماوي','ذهبي','نبيتي','بنفسجي','فوشيا','خمري','عسلي','جملي'];
+/* جدول الألوان: [hex, أسماء بديلة...] — البحث بيتجاهل الهمزات والتاء المربوطة والياء والألف واللام */
+const COLOR_DEFS = [
+ ['#1a1a1a','اسود','سوده','اسوده'],['#ffffff','ابيض','بيضا','ابيضه','ابيضة','وايت'],['#d62d2d','احمر','حمرا','احمره'],
+ ['#2e9e4f','اخضر','خضرا','اخضره'],['#2f6fd6','ازرق','زرقا','ازرقه','blue'],['#f2c94c','اصفر','صفرا','اصفره'],
+ ['#1d2b5c','كحلي','كحلى','نيلي','كحل'],['#8fc7ea','لبني','لبنى','ازرق فاتح'],['#6b6b2a','زيتي','زيتون','زيتوني'],
+ ['#1c6a78','بترولي','بترول'],['#8a8a8a','رمادي','رمادى','سيلفر رمادي'],['#7b8088','رصاصي','رصاصى','رصاص','جراي','gray','grey'],
+ ['#d9c3a0','بيج','بيجي'],['#d1b399','كشمير','كاشمير','كشميري','كاشميري','cashmere'],['#c8a98a','قشطي','قشطه','كريمي','كريم'],
+ ['#9a7b4f','حمصي','حمصى'],['#8e5bb5','موف','موفي'],['#2bb5b0','تركواز','تركوازي','فيروزي','فيروز'],
+ ['#f08a24','برتقالي','برتقالى','برتقال'],['#c0c0c8','فضي','فضى','فضه','سيلفر'],['#6b4426','بني','بنى','قهوه','قهوي','شوكولاته'],
+ ['#f0a0be','وردي','وردى','روز','بينك','زهري'],['#5ec8f2','سماوي','سماوى','تركواز فاتح'],['#d4a017','ذهبي','ذهبى','دهبي','دهب','جولد'],
+ ['#5a1a2e','نبيتي','نبيتى','نبيت'],['#7b1e3a','خمري','خمرى','عنابي','عنابى','عنابيه','بوردو'],['#6a2c91','بنفسجي','بنفسجى','ليلكي','ليلكى'],
+ ['#d81b82','فوشيا','فوشي','فوكسيا'],['#c68a2e','عسلي','عسلى','عسل'],['#c19a6b','جملي','جملى','جمل','كاميل'],
+ ['#f7e7a6','ليمونى','ليموني','اصفر فاتح'],['#4e5d3a','كاكي','خاكي','خاكى','كاكى','زيتي غامق'],['#c7512f','طوبي','طوبى','قرميدي','قرميد','بريك'],
+ ['#e8845c','سالمون','سلمون','سيمون','سامون','مشمشي','مشمشى','خوخي','خوخى','شمبانيا'],['#a8d8a0','نعناعي','نعناعى','اخضر فاتح','فستقي','فستقى'],['#2a2f33','فحمي','فحمى','انثراسيت','جراي غامق'],
+ ['#b5b8bd','رمادي فاتح','رصاصي فاتح','سماوي رمادي'],['#e6d5b8','عاجي','عاجى'],['#0b8457','زمردي','زمردى','اخضر غامق']
+];
+function normColor(s){ return norm(s).toLowerCase().replace(/ة/g,'ه').replace(/ؤ/g,'و').replace(/ئ/g,'ي').replace(/[\u064B-\u0652]/g,'').replace(/(^| )ال/g,'$1').replace(/\s+/g,' ').trim(); }
+const HEXMAP = {};
+COLOR_DEFS.forEach(d => d.slice(1).forEach(n => { const k = normColor(n); if(!(k in HEXMAP)) HEXMAP[k] = d[0]; }));
+const MOD_LIGHT = ['فاتح','فاتحه','باهت','ف'], MOD_DARK = ['غامق','غامقه','داكن','قاتم','غميق','غ'];
+function shade(hex, f){ const n = parseInt(hex.slice(1),16); const c = [n>>16, (n>>8)&255, n&255].map(v => Math.max(0,Math.min(255, Math.round(f>0 ? v+(255-v)*f : v*(1+f))))); return '#'+c.map(v=>v.toString(16).padStart(2,'0')).join(''); }
+function colorHex(c){
+  if(!c) return '';
+  const k = normColor(c); if(HEXMAP[k]) return HEXMAP[k];
+  const ws = k.split(' '); let f = 0;
+  const rest = ws.filter(w => { if(MOD_LIGHT.includes(w)){ f = 0.4; return false; } if(MOD_DARK.includes(w)){ f = -0.35; return false; } return true; });
+  if(f && rest.length){ const h = HEXMAP[rest.join(' ')]; if(h) return shade(h, f); }
+  // أي كلمة في الاسم معروفة (مثلاً «كشمير فاتح جدا» أو «رصاصي ساده»)
+  for(const w of rest){ if(HEXMAP[w]) return f ? shade(HEXMAP[w], f) : HEXMAP[w]; }
+  return '';
+}
+const COLORS = Object.keys(HEXMAP).filter(k => k.indexOf(' ') < 0);
 const PRETTY = { 'اسود':'أسود', 'ابيض':'أبيض', 'احمر':'أحمر', 'اخضر':'أخضر', 'ازرق':'أزرق', 'اصفر':'أصفر' };
 
 function norm(s){ return String(s).replace(/[أإآ]/g,'ا').replace(/ى/g,'ي').replace(/\u0640/g,'').replace(/\s+/g,' ').trim(); }
@@ -219,7 +250,7 @@ function splitItemColor(words){
   return null;
 }
 function genericItemColor(words){
-  if(words.length >= 2 && COLORS.includes(norm(words[words.length-1]))) return { item: words.slice(0,-1).join(' '), color: words[words.length-1] };
+  if(words.length >= 2 && COLORS.includes(normColor(words[words.length-1]))) return { item: words.slice(0,-1).join(' '), color: words[words.length-1] };
   return { item: words.join(' '), color: '' };
 }
 
@@ -313,7 +344,7 @@ function parseReport(text){
         sackHead = { size:'', sizeNum:Infinity, unit:'', item:'فستونة', color: pretty(fw.slice(1).join(' ')) };
         return;
       }
-      if(fw.length === 1 && COLORS.includes(n) && !orderName){
+      if(fw.length === 1 && COLORS.includes(normColor(n)) && !orderName){
         closeOrder(); header = null;
         sackHead = { size:'', sizeNum:Infinity, unit:'', item:'فستونة', color: pretty(fw[0]) };
         return;
@@ -521,7 +552,6 @@ function createDayStore(storage){
   const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch(e){ return d; } };
   const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch(e){} };
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const HEX = { 'اسود':'#1a1a1a','ابيض':'#ffffff','احمر':'#d62d2d','اخضر':'#2e9e4f','ازرق':'#2f6fd6','اصفر':'#f2c94c','كحلي':'#1d2b5c','لبني':'#8fc7ea','زيتي':'#6b6b2a','بترولي':'#1c6a78','رمادي':'#8a8a8a','بيج':'#d9c3a0','حمصي':'#9a7b4f','موف':'#8e5bb5','تركواز':'#2bb5b0','برتقالي':'#f08a24','فضي':'#c0c0c8','بني':'#6b4426','وردي':'#f0a0be','سماوي':'#5ec8f2','ذهبي':'#d4a017','نبيتي':'#5a1a2e','بنفسجي':'#6a2c91','فوشيا':'#d81b82','خمري':'#7b1e3a','عسلي':'#c68a2e','جملي':'#c19a6b' };
   let sections = [], flat = [], dflat = [], repList = [], repPick = 'last', bad = [], idx = 0, wake = null;
   let toastT;
 
@@ -770,7 +800,7 @@ function createDayStore(storage){
     try { if(document.fullscreenElement) document.exitFullscreen(); } catch(e){}
   }
   const PACK = { roll:'اسطوانات', carton:'كراتين', flancha:'فلنشات' };
-  function dot(c){ const h = HEX[norm(c)]; return h ? `<span class="dot" style="background:${h}"></span>` : ''; }
+  function dot(c){ const h = colorHex(c); return h ? `<span class="dot" style="background:${h}"></span>` : ''; }
   function headline(e, noDot){
     if(e.kind === 'order') return `<span>${esc(e.order)}</span>`;
     if(e.kind === 'ribbon') return `<span>شريط رقم</span><span class="h-size">${esc(e.code)}</span>`;
@@ -787,7 +817,7 @@ function createDayStore(storage){
   function show(){
     const e = dflat[idx], vb = $('valbox');
     $('banner').className = 'banner ' + e.kind;
-    const bn = $('banner'), ch = (e.kind === 'roll' || e.kind === 'carton' || e.kind === 'flancha') && e.color ? HEX[norm(e.color)] : '';
+    const bn = $('banner'), ch = (e.kind === 'roll' || e.kind === 'carton' || e.kind === 'flancha') && e.color ? colorHex(e.color) : '';
     bn.style.background = ch || bannerBg(e);
     bn.style.color = ''; bn.classList.remove('lightbg');
     if(ch){
