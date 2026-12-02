@@ -218,13 +218,14 @@ function parseReport(text){
   const entries = [], bad = [];
   let header = null, orderName = null, orderCount = 0;
   let weightHeading = null;
+  let sackHead = null;
   const closeOrder = () => {
     if(orderName && orderCount === 0) entries.push({ id:'e'+(++_id), kind:'order', order:orderName, color:'', value:null, vtype:'count', raw:orderName });
     orderName = null; orderCount = 0;
   };
   digits(String(text || '')).split(/\r?\n/).forEach(rawLine => {
     const line = rawLine.replace(/[*_~`]/g,'').replace(/[\u200e\u200f\u202a-\u202e]/g,'').replace(/\u0640/g,'').replace(/\s+/g,' ').trim();
-    if(!line){ closeOrder(); weightHeading = null; return; }
+    if(!line){ closeOrder(); weightHeading = null; sackHead = null; return; }
     const n = norm(line);
 
     // عناوين أقسام بتتخطى (مثلاً "الاسطوانات" أو "كراتين صافي 10 كيلو...")
@@ -244,6 +245,17 @@ function parseReport(text){
       return;
     }
     weightHeading = null;
+
+    // سطور الأشولة تحت عنوان سندوتش/فستونة: «22.000 4» = وزن الشوال القائم وعدد الكراتين اللي جواه
+    if(sackHead){
+      const sackRow = line.match(/^(\d+(?:\.\d+)?)\s+(\d+)$/);
+      if(sackRow){
+        entries.push({ id:'e'+(++_id), kind:'roll', size:sackHead.size, sizeNum:sackHead.sizeNum, unit:sackHead.unit,
+          item:sackHead.item, color:sackHead.color, value:parseFloat(sackRow[1]), vtype:'weight', cartons:+sackRow[2], raw:line });
+        return;
+      }
+      sackHead = null;
+    }
 
     // شريط كود 64 عدد 50 بكرة
     // فلنشات: أي سطر فيه قائم / قايم / صافي — الرقم = عدد البكر في الشوال، و ...2 = عدد الأشولة
@@ -268,6 +280,34 @@ function parseReport(text){
     // شريط رقم 64 عدد 50...2  (القديم: شريط كود 64 عدد 50بكرة)
     let m = n.match(/^شريط\s*(?:كود|رقم)\s*(\d+)\s*(?:عدد)?\s*(\d+)\s*(?:بكر\S*)?\s*(?:\.{2,}\s*(\d+))?\s*$/);
     if(m){ closeOrder(); entries.push({ id:'e'+(++_id), kind:'ribbon', code:m[1], value:+m[2], sacks: m[3] ? +m[3] : 1, vtype:'reels', raw:line }); return; }
+
+    // سندوتش: مقاس ملزوق في اسم اللون من غير مسافة، زي «1.8اصفر» أو «2سم اصفر» — والسطور اللي تحته أوزان أشولة
+    const sackM = line.match(/^(\d+(?:\.\d+)?)([^\d\s.][^\d]*)$/);
+    if(sackM){
+      let sText = sackM[2].trim(), sUnit = '';
+      const sUm = sText.match(/^سم(?:\s+|$)/);
+      if(sUm){ sUnit = 'سم'; sText = sText.slice(sUm[0].length).trim(); }
+      if(sText && !ITEMS_N.includes(norm(sText.split(' ')[0])) && !ITEMS_N.includes(norm(sText))){
+        closeOrder(); header = null;
+        sackHead = { size: sackM[1] + (sUnit || 'سم'), sizeNum: parseFloat(sackM[1]), unit: sUnit || 'سم', item:'ساندوتش', color: pretty(sText) };
+        return;
+      }
+    }
+
+    // فستونة: «فستونة كشمير» أو اللون لوحده في سطر (بره سطور الطلبيات) — والسطور اللي تحتها أوزان أشولة
+    if(!/\d/.test(line) && !ITEMS_N.includes(n)){
+      const fw = line.split(' ').filter(Boolean);
+      if(fw.length > 1 && norm(fw[0]) === 'فستونة'){
+        closeOrder(); header = null;
+        sackHead = { size:'', sizeNum:Infinity, unit:'', item:'فستونة', color: pretty(fw.slice(1).join(' ')) };
+        return;
+      }
+      if(fw.length === 1 && COLORS.includes(n) && !orderName){
+        closeOrder(); header = null;
+        sackHead = { size:'', sizeNum:Infinity, unit:'', item:'فستونة', color: pretty(fw[0]) };
+        return;
+      }
+    }
 
     // سطر بيبدأ بمقاس
     m = line.match(/^(\d+(?:\.\d+)?)\s*(سم|ج|مم)?\s*(.*)$/);
@@ -364,6 +404,11 @@ function sectionTotals(entries){
     const key = JSON.stringify([e.kind,norm(e.item || ''),norm(e.color || ''),e.size || '',e.mode || '',e.code || '',unit]);
     if(!totals.has(key)) totals.set(key,{kind:e.kind,item:e.item || (e.code ? 'شريط رقم '+e.code:''),color:e.color || '',size:e.size || '',mode:e.mode || '',unit,amount:0,rows:0,sacks:0});
     const t=totals.get(key);t.amount+=amount;t.rows++;t.sacks+=(e.sacks || 1);
+    if(e.kind === 'roll' && e.cartons){
+      const ck = JSON.stringify([e.kind,norm(e.item || ''),norm(e.color || ''),e.size || '',e.mode || '',e.code || '','كرتونة']);
+      if(!totals.has(ck)) totals.set(ck,{kind:e.kind,item:e.item,color:e.color || '',size:e.size || '',mode:'',unit:'كرتونة',amount:0,rows:0,sacks:0});
+      const tc = totals.get(ck); tc.amount += e.cartons; tc.rows++;
+    }
   });
   return [...totals.values()];
 }
@@ -371,7 +416,7 @@ function weightTotals(entries){ return sectionTotals(entries).filter(t=>t.unit==
 
 function fmtVal(e){
   if(e.value == null) return '';
-  if(e.vtype === 'weight') return e.value.toFixed(3);
+  if(e.vtype === 'weight') return e.value.toFixed(3) + (e.cartons ? ' (' + e.cartons + ' كراتين)' : '');
   if(e.vtype === 'rollcount') return e.value + ' أسطوانة';
   if(e.vtype === 'reels') return e.value + ' بكرة' + (e.sacks > 1 ? ' × ' + e.sacks + ' شوال' : '');
   return String(e.value);
@@ -660,7 +705,7 @@ function createDayStore(storage){
   }
   function valText(e){
     if(e.value == null) return '—';
-    if(e.vtype === 'weight') return e.value.toFixed(3);
+    if(e.vtype === 'weight') return e.value.toFixed(3) + (e.cartons ? ' (' + e.cartons + ' كراتين)' : '');
     if(e.vtype === 'rollcount') return e.value + ' أسطوانة';
     if(e.vtype === 'reels') return e.value + ' بكرة' + (e.sacks > 1 ? ' × ' + e.sacks : '');
     return String(e.value);
@@ -693,7 +738,7 @@ function createDayStore(storage){
     if(e.kind === 'order') return `<span>${esc(e.order)}</span>`;
     if(e.kind === 'ribbon') return `<span>شريط رقم</span><span class="h-size">${esc(e.code)}</span>`;
     const color = e.color || (norm(e.item).startsWith('شريط') ? '' : 'أبيض');
-    return (e.size ? `<span class="h-size">${esc(e.size)}</span>` : '') + `<span>${esc(e.item)}</span>` + (color ? `<span>${esc(color)}${dot(color)}</span>` : '') + `<span class="h-pack">${PACK[e.kind]}</span>` + (e.kind === 'flancha' ? `<span class="h-pack">${esc(e.mode)}</span>` : '');
+    return (e.size ? `<span class="h-size">${esc(e.size)}</span>` : '') + `<span>${esc(e.item)}</span>` + (color ? `<span>${esc(color)}${dot(color)}</span>` : '') + `<span class="h-pack">${e.cartons ? 'شوال' : PACK[e.kind]}</span>` + (e.kind === 'flancha' ? `<span class="h-pack">${esc(e.mode)}</span>` : '');
   }
   function foot(){
     $('count').textContent = (idx + 1) + ' / ' + flat.length;
@@ -722,6 +767,12 @@ function createDayStore(storage){
     if(e.vtype === 'weight'){ label = 'الوزن القائم'; unit = 'كيلو'; }
     else if(e.vtype === 'rollcount'){ label = 'عدد الاسطوانات'; unit = 'أسطوانة'; }
     else { label = 'عدد الكراتين'; unit = 'كرتونة'; }
+    if(e.vtype === 'weight' && e.cartons){
+      const missW = e.value == null;
+      vb.className = 'valbox two';
+      vb.innerHTML = box('الوزن القائم', missW ? '—' : e.value.toFixed(3), missW ? 'مفيش رقم في التقرير' : 'كيلو', missW) + box('عدد الكراتين في الشوال', e.cartons, e.cartons === 1 ? 'كرتونة' : 'كراتين');
+      foot(); return;
+    }
     const miss = e.value == null;
     vb.innerHTML = `<div class="vlbl">${label}</div><div class="vnum${miss ? ' miss' : ''}">${miss ? '—' : esc(valText(e).replace(/ أسطوانة$/, ''))}</div>` + (miss ? '<div class="vunit">مفيش رقم في التقرير</div>' : (unit ? `<div class="vunit">${unit}</div>` : ''));
     foot();
