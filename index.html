@@ -90,6 +90,7 @@ details summary{font-family:var(--font-display);font-weight:800;cursor:pointer;f
 .valbox.two{background:none;border:none;flex-direction:row;gap:10px;overflow:visible;padding:0;container-type:normal;}
 .valbox.two .vb{flex:1 1 0;min-width:0;background:var(--surface);border:1px solid var(--border);border-radius:16px;display:flex;flex-direction:column;justify-content:center;text-align:center;overflow:hidden;container-type:size;padding:6px;}
 .valbox.two .vnum{font-size:min(48cqh,34cqw);}
+.valbox.three .vnum{font-size:min(44cqh,24cqw);}
 .vnum.txt{font-size:min(38cqh,15cqw);}
 .vnum .dot{border-color:var(--border);}
 .vunit{font-weight:700;color:var(--muted);font-size:min(10cqh,5cqw);line-height:1.3;}
@@ -167,7 +168,7 @@ details summary{font-family:var(--font-display);font-weight:800;cursor:pointer;f
   </details>
   <button class="link" id="btnGuide">دليل الشرائط</button>
 </main>
-<div class="bar"><button id="btnShow" disabled>شاشة العرض</button></div>
+<div class="bar"><div id="repWrap" hidden style="max-width:640px;margin:0 auto 8px;display:flex;gap:8px;align-items:center"><label for="repPick" style="font-weight:700;font-size:13px;white-space:nowrap">شاشة العرض تعرض:</label><select id="repPick" style="flex:1;min-width:0;padding:8px;border-radius:10px;border:1px solid var(--border);background:var(--surface);color:var(--fg);font-size:14px"></select></div><button id="btnShow" disabled>شاشة العرض</button></div>
 
 <div class="disp" id="disp"><div class="disp-inner">
   <div class="disp-top"><button id="closeBtn">✕ إغلاق</button><div class="disp-count" id="count"></div><button id="rotBtn">⟳ تدوير</button></div>
@@ -191,7 +192,7 @@ details summary{font-family:var(--font-display);font-weight:800;cursor:pointer;f
 <script>
 /* ===== محلّل التقرير: بياخد النص الملخبط ويطلّعه مرتّب ===== */
 const ITEMS = ['خفيف','سوبر','كروشيه','نسيج','سوبر خاص','نسيج خفيف','جاكار','فستونة جاكار','فستونة عادية','ساندوتش','قطن','فستونة'];
-const ITEM_ORDER = ['نسيج','نسيج خفيف','خفيف','كروشيه','سوبر','سوبر خاص','جاكار','فستونة جاكار','فستونة عادية','فستونة','ساندوتش','قطن'];
+const ITEM_ORDER = ['كروشيه','نسيج','نسيج خفيف','عروة','خفيف','سوبر','سوبر خاص','جاكار','فستونة جاكار','فستونة عادية','فستونة','ساندوتش','قطن'];
 const COLORS = ['اسود','ابيض','احمر','اخضر','ازرق','اصفر','كحلي','لبني','زيتي','بترولي','رمادي','بيج','حمصي','موف','تركواز','برتقالي','فضي','بني','وردي','عنابي','سماوي','ذهبي','نبيتي','بنفسجي','فوشيا','خمري','عسلي','جملي'];
 const PRETTY = { 'اسود':'أسود', 'ابيض':'أبيض', 'احمر':'أحمر', 'اخضر':'أخضر', 'ازرق':'أزرق', 'اصفر':'أصفر' };
 
@@ -200,6 +201,14 @@ function digits(s){ return s.replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.ind
 const MODES = { 'قائم':'قائم', 'قايم':'قائم', 'قائمه':'قائم', 'قايمه':'قائم', 'صافي':'صافي' };
 function pretty(c){ return c ? c.split(' ').map(w => PRETTY[norm(w)] || w).join(' ') : ''; }
 const ITEMS_N = ITEMS.map(norm);
+/* وزن الكرتونة الفاضية بالكيلو: الصافي = القائم - (عدد الكراتين × الوزن) */
+const TARE_KG = { 'ساندوتش':0.35, 'فستونة':0.35, 'فستونة جاكار':0.35, 'فستونة عادية':0.35, 'خفيف':0.7, 'نسيج خفيف':0.7, 'نسيج':1, 'سوبر':0.7, 'سوبر خاص':0.7, 'كروشيه':1 };
+function tareKg(item){ const t = TARE_KG[norm(item || '')]; return t == null ? null : t; }
+function netGrams(e){
+  if(!e || e.kind !== 'roll' || e.vtype !== 'weight' || e.value == null || !e.cartons) return null;
+  const t = tareKg(e.item); if(t == null) return null;
+  return Math.round(e.value * 1000) - Math.round(e.cartons * t * 1000);
+}
 
 function splitItemColor(words){
   const nw = words.map(norm);
@@ -232,7 +241,8 @@ function parseReport(text){
     if(/^(ال)?(اسطوانات|كراتين|فلنشات|تقرير)(\s|$|:)/.test(n)){ weightHeading = null; return; }
 
     // الوزن المنفصل يتبع عنوان الصنف السابق فقط، وكل سطر شوال مستقل.
-    const weightOnly = line.match(/^(\d+(?:\.\d+)?)\s*(?:كيلو|كجم|كغ|kg)?$/i);
+    let weightOnly = line.match(/^(\d+(?:\.\d+)?)(?:\s+(\d+))?\s*(?:كيلو|كجم|كغ|kg)?$/i);
+    if(weightOnly && weightOnly[2] && !weightHeading) weightOnly = null;
     if(weightOnly){
       if(!weightHeading){ bad.push({ line, reason:'رقم لوحده ومفيش صنف قبله يتبعه. اكتب اسم الصنف والمقاس في سطر فوقه.' }); return; }
       if(weightHeading.placeholder){
@@ -241,7 +251,7 @@ function parseReport(text){
         weightHeading.placeholder = null;
       }
       entries.push({ ...weightHeading.base, id:'e'+(++_id), kind:'roll',
-        value:Number(weightOnly[1]), vtype:'weight', raw:line });
+        value:Number(weightOnly[1]), vtype:'weight', cartons: weightOnly[2] ? +weightOnly[2] : undefined, raw:line });
       return;
     }
     weightHeading = null;
@@ -308,6 +318,15 @@ function parseReport(text){
         return;
       }
     }
+
+    // كراتين فستونة: «فستونة أحمر 2» = لون وعدد كراتين
+    { const fc = n.match(/^فستونة\s+(\D+?)\s+(\d+)$/);
+      if(fc && !orderName){
+        closeOrder(); header = null;
+        const fcw = line.split(' ').filter(Boolean);
+        entries.push({ id:'e'+(++_id), kind:'carton', size:'', sizeNum:Infinity, unit:'', item:'فستونة', color: pretty(fcw.slice(1,-1).join(' ')), value:+fcw[fcw.length-1], vtype:'count', raw:line });
+        return;
+      } }
 
     // سطر بيبدأ بمقاس
     m = line.match(/^(\d+(?:\.\d+)?)\s*(سم|ج|مم)?\s*(.*)$/);
@@ -379,8 +398,8 @@ function organize(entries){
   flGroups.forEach(g => g.rows.sort(sizeCmp));
   flGroups.sort((a, b) => itemRank(a.item) - itemRank(b.item) || norm(a.item).localeCompare(norm(b.item), 'ar') || colorRank(a.color) - colorRank(b.color) || (a.mode === b.mode ? 0 : a.mode === 'قائم' ? -1 : 1));
   const rolls = sortable('roll'), cartons = sortable('carton');
-  if(rolls.length) sections.push({ key:'roll', title:'الاسطوانات', groups: rolls });
   if(cartons.length) sections.push({ key:'carton', title:'الكراتين', groups: cartons });
+  if(rolls.length) sections.push({ key:'roll', title:'الاسطوانات', groups: rolls });
   if(flGroups.length) sections.push({ key:'flancha', title:'الفلنشات', groups: flGroups.map(g => ({ label: g.item + (g.color ? ' ' + g.color : '') + ' ' + g.mode, rows: g.rows })) });
   const oroups = [], oidx = {};
   entries.filter(e => e.kind === 'order').forEach(e => { if(!(e.order in oidx)){ oidx[e.order] = oroups.length; oroups.push({ label:e.order, rows:[] }); } oroups[oidx[e.order]].rows.push(e); });
@@ -404,6 +423,7 @@ function sectionTotals(entries){
     const key = JSON.stringify([e.kind,norm(e.item || ''),norm(e.color || ''),e.size || '',e.mode || '',e.code || '',unit]);
     if(!totals.has(key)) totals.set(key,{kind:e.kind,item:e.item || (e.code ? 'شريط رقم '+e.code:''),color:e.color || '',size:e.size || '',mode:e.mode || '',unit,amount:0,rows:0,sacks:0});
     const t=totals.get(key);t.amount+=amount;t.rows++;t.sacks+=(e.sacks || 1);
+    if(unit === 'كيلو'){ const ng = netGrams(e); if(ng != null){ t.net = (t.net || 0) + ng; t.netRows = (t.netRows || 0) + 1; } if(e.cartons) t.cartonRows = (t.cartonRows || 0) + 1; }
     if(e.kind === 'roll' && e.cartons){
       const ck = JSON.stringify([e.kind,norm(e.item || ''),norm(e.color || ''),e.size || '',e.mode || '',e.code || '','كرتونة']);
       if(!totals.has(ck)) totals.set(ck,{kind:e.kind,item:e.item,color:e.color || '',size:e.size || '',mode:'',unit:'كرتونة',amount:0,rows:0,sacks:0});
@@ -416,7 +436,7 @@ function weightTotals(entries){ return sectionTotals(entries).filter(t=>t.unit==
 
 function fmtVal(e){
   if(e.value == null) return '';
-  if(e.vtype === 'weight') return e.value.toFixed(3) + (e.cartons ? ' (' + e.cartons + ' كراتين)' : '');
+  if(e.vtype === 'weight'){ const ng = netGrams(e); return e.value.toFixed(3) + (e.cartons ? ' (' + e.cartons + ' كراتين' + (ng != null ? '، صافي ' + (ng/1000).toFixed(3) : '') + ')' : ''); }
   if(e.vtype === 'rollcount') return e.value + ' أسطوانة';
   if(e.vtype === 'reels') return e.value + ' بكرة' + (e.sacks > 1 ? ' × ' + e.sacks + ' شوال' : '');
   return String(e.value);
@@ -501,7 +521,7 @@ function createDayStore(storage){
   const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch(e){} };
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const HEX = { 'اسود':'#1a1a1a','ابيض':'#ffffff','احمر':'#d62d2d','اخضر':'#2e9e4f','ازرق':'#2f6fd6','اصفر':'#f2c94c','كحلي':'#1d2b5c','لبني':'#8fc7ea','زيتي':'#6b6b2a','بترولي':'#1c6a78','رمادي':'#8a8a8a','بيج':'#d9c3a0','حمصي':'#9a7b4f','موف':'#8e5bb5','تركواز':'#2bb5b0','برتقالي':'#f08a24','فضي':'#c0c0c8','بني':'#6b4426','وردي':'#f0a0be' };
-  let sections = [], flat = [], bad = [], idx = 0, wake = null;
+  let sections = [], flat = [], dflat = [], repList = [], repPick = 'last', bad = [], idx = 0, wake = null;
   let toastT;
 
   function toast(msg){ const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 1700); }
@@ -640,15 +660,31 @@ function createDayStore(storage){
     saveDraft();
     const reports = archiveReady ? (archive.days[selectedDay]?.reports || []) : [];
     const results = reports.map(report=>parseReport(report.text));
+    results.forEach((res,i)=>res.entries.forEach(e=>{ e.rid = reports[i].id; e.rno = i+1; }));
+    repList = reports.map((p,i)=>({id:p.id,no:i+1}));
+    if(repPick !== 'last' && repPick !== 'all' && !repList.some(x=>x.id === repPick)) repPick = 'last';
     const r = {entries:results.flatMap(result=>result.entries),bad:results.flatMap(result=>result.bad)};
     renderReports(reports);
     bad = r.bad;
     sections = organize(r.entries);
     sections.forEach(s => { if(s.key === 'order') s.groups.forEach((g, i) => g.rows.forEach(r => { r.gi = i; })); });
     flat = flatten(sections);
+    renderPick();
     render();
   }
 
+  function renderPick(){
+    const w = $('repWrap'), sel = $('repPick');
+    w.hidden = repList.length < 2;
+    sel.innerHTML = `<option value="last">آخر تقرير (تقرير ${repList.length})</option>` + repList.map(x=>`<option value="${esc(x.id)}">تقرير ${x.no}</option>`).join('') + '<option value="all">كل تقارير اليوم</option>';
+    sel.value = repPick;
+  }
+  function setDflat(){
+    if(repPick === 'all' || repList.length < 2){ dflat = flat; return; }
+    const rid = repPick === 'last' ? repList[repList.length-1].id : repPick;
+    const part = flat.filter(e => e.rid === rid);
+    dflat = part.length ? part : flat;
+  }
   function render(){
     const totals = sectionTotals(flat);
     const totalCard = $('weightTotals');
@@ -664,7 +700,7 @@ function createDayStore(storage){
         totalsHtml += `<div class="chip" style="display:inline-block;margin-bottom:8px">الإجمالي: <b dir="ltr">${unit==='كيلو' ? (value/1000).toFixed(3):value}</b> ${esc(unit)}</div>`;
       });
       rows.forEach(t => {
-        totalsHtml += `<div class="grp"><h4>${esc([t.item,t.color,t.mode].filter(Boolean).join(' '))}</h4><div class="ent"><span>${t.size ? 'مقاس <b dir="ltr">'+esc(t.size)+'</b>' : 'الإجمالي'}</span><b><span dir="ltr">${t.unit==='كيلو' ? (t.amount/1000).toFixed(3):t.amount}</span> ${esc(t.unit)}</b></div>${t.unit==='بكرة' ? '<div class="day-status">'+t.sacks+' شوال، البكر × عدد الأشولة</div>':''}</div>`;
+        totalsHtml += `<div class="grp"><h4>${esc([t.item,t.color,t.mode].filter(Boolean).join(' '))}</h4><div class="ent"><span>${t.size ? 'مقاس <b dir="ltr">'+esc(t.size)+'</b>' : 'الإجمالي'}</span><b><span dir="ltr">${t.unit==='كيلو' ? (t.amount/1000).toFixed(3):t.amount}</span> ${esc(t.unit)}${t.unit==='كيلو' && t.netRows ? ' قائم' : ''}</b></div>${t.unit==='كيلو' && t.netRows ? '<div class="ent"><span>الصافي (بعد خصم الكراتين)</span><b><span dir="ltr">'+(t.net/1000).toFixed(3)+'</span> كيلو'+(t.netRows < t.rows ? ' (من '+t.netRows+' شوال بس)' : '')+'</b></div>' : ''}${t.unit==='بكرة' ? '<div class="day-status">'+t.sacks+' شوال، البكر × عدد الأشولة</div>':''}</div>`;
       });
     });
     totalsHtml += '<p class="day-status">كل قسم بوحدته. الأعداد لا تتحول لكيلو، والبنود الناقصة لا تدخل الإجمالي.</p>';
@@ -705,7 +741,7 @@ function createDayStore(storage){
   }
   function valText(e){
     if(e.value == null) return '—';
-    if(e.vtype === 'weight') return e.value.toFixed(3) + (e.cartons ? ' (' + e.cartons + ' كراتين)' : '');
+    if(e.vtype === 'weight'){ const ng = netGrams(e); return e.value.toFixed(3) + (e.cartons ? ' (' + e.cartons + ' كراتين' + (ng != null ? '، صافي ' + (ng/1000).toFixed(3) : '') + ')' : ''); }
     if(e.vtype === 'rollcount') return e.value + ' أسطوانة';
     if(e.vtype === 'reels') return e.value + ' بكرة' + (e.sacks > 1 ? ' × ' + e.sacks : '');
     return String(e.value);
@@ -741,14 +777,14 @@ function createDayStore(storage){
     return (e.size ? `<span class="h-size">${esc(e.size)}</span>` : '') + `<span>${esc(e.item)}</span>` + (color ? `<span>${esc(color)}${dot(color)}</span>` : '') + `<span class="h-pack">${e.cartons ? 'شوال' : PACK[e.kind]}</span>` + (e.kind === 'flancha' ? `<span class="h-pack">${esc(e.mode)}</span>` : '');
   }
   function foot(){
-    $('count').textContent = (idx + 1) + ' / ' + flat.length;
-    $('bar').style.width = ((idx + 1) / flat.length * 100) + '%';
-    $('prev').disabled = idx === 0; $('next').disabled = idx === flat.length - 1;
+    $('count').textContent = (idx + 1) + ' / ' + dflat.length + (repList.length > 1 && dflat[idx] && dflat !== flat ? ' · تقرير ' + dflat[idx].rno : '');
+    $('bar').style.width = ((idx + 1) / dflat.length * 100) + '%';
+    $('prev').disabled = idx === 0; $('next').disabled = idx === dflat.length - 1;
     lsSet(KEY_POS, String(idx));
   }
   const box = (lbl, num, unit, miss) => `<div class="vb"><div class="vlbl">${lbl}</div><div class="vnum${miss ? ' miss' : ''}">${esc(num)}</div>${unit ? `<div class="vunit">${unit}</div>` : ''}</div>`;
   function show(){
-    const e = flat[idx], vb = $('valbox');
+    const e = dflat[idx], vb = $('valbox');
     $('banner').className = 'banner ' + e.kind;
     $('banner').style.background = bannerBg(e);
     $('banner').innerHTML = headline(e);
@@ -769,8 +805,9 @@ function createDayStore(storage){
     else { label = 'عدد الكراتين'; unit = 'كرتونة'; }
     if(e.vtype === 'weight' && e.cartons){
       const missW = e.value == null;
-      vb.className = 'valbox two';
-      vb.innerHTML = box('الوزن القائم', missW ? '—' : e.value.toFixed(3), missW ? 'مفيش رقم في التقرير' : 'كيلو', missW) + box('عدد الكراتين في الشوال', e.cartons, e.cartons === 1 ? 'كرتونة' : 'كراتين');
+      const ng = netGrams(e);
+      vb.className = 'valbox two' + (ng != null ? ' three' : '');
+      vb.innerHTML = box('الوزن القائم', missW ? '—' : e.value.toFixed(3), missW ? 'مفيش رقم في التقرير' : 'كيلو', missW) + (ng != null ? box('الوزن الصافي', (ng/1000).toFixed(3), 'كيلو') : '') + box('عدد الكراتين في الشوال', e.cartons, e.cartons === 1 ? 'كرتونة' : 'كراتين');
       foot(); return;
     }
     const miss = e.value == null;
@@ -781,12 +818,12 @@ function createDayStore(storage){
   const req = () => { try { if('wakeLock' in navigator) navigator.wakeLock.request('screen').then(l => wake = l, () => {}); } catch(e){} };
   const rel = () => { try { if(wake) wake.release(); } catch(e){} wake = null; };
   function open(i){
-    if(!flat.length) return;
-    idx = Math.max(0, Math.min(flat.length - 1, i != null ? i : 0));
+    if(!dflat.length) return;
+    idx = Math.max(0, Math.min(dflat.length - 1, i != null ? i : 0));
     $('disp').classList.add('show'); applyRot(); show(); req(); goFull();
   }
   function close(){ $('disp').classList.remove('show'); rel(); leaveFull(); }
-  function step(d){ idx = Math.max(0, Math.min(flat.length - 1, idx + d)); show(); }
+  function step(d){ idx = Math.max(0, Math.min(dflat.length - 1, idx + d)); show(); }
 
   /* ---------- أحداث ---------- */
   let debounce;
@@ -802,8 +839,9 @@ function createDayStore(storage){
     try { await navigator.clipboard.writeText(t); toast('اتنسخ التقرير المرتب'); }
     catch(e){ const ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); toast('اتنسخ التقرير المرتب'); } catch(e2){} ta.remove(); }
   });
-  $('preview').addEventListener('click', ev => { const b = ev.target.closest('.ent'); if(b) open(+b.dataset.i); });
-  $('btnShow').addEventListener('click', () => open());
+  $('preview').addEventListener('click', ev => { const b = ev.target.closest('.ent'); if(!b) return; const e = flat[+b.dataset.i]; setDflat(); let k = dflat.indexOf(e); if(k < 0){ dflat = flat.filter(x => x.rid === e.rid); k = dflat.indexOf(e); } open(k); });
+  $('repPick').addEventListener('change', () => { repPick = $('repPick').value; });
+  $('btnShow').addEventListener('click', () => { setDflat(); open(); });
   $('closeBtn').addEventListener('click', close);
   $('prev').addEventListener('click', () => step(-1));
   $('next').addEventListener('click', () => step(1));
