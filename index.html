@@ -115,6 +115,10 @@ details summary{font-family:var(--font-display);font-weight:800;cursor:pointer;f
 .day-history button.selected{background:var(--accent);color:white;}
 .day-notice{padding:10px;background:var(--accent-tint);border-radius:10px;font-size:13px;margin-top:10px;}
 .day-error{background:#fff0f0;color:#9b1c1c;padding:10px;border-radius:8px;font-size:13px;}
+.rev-sec{font-weight:800;margin-top:10px;font-size:13.5px;}
+.rev-line{margin-top:6px;background:var(--surface);border:1px solid var(--border);border-radius:9px;padding:7px 10px;}
+.rev-text{display:block;font-weight:700;}
+.rev-reason{display:block;color:var(--danger);font-size:12.5px;margin-top:2px;}
 
 </style>
 </head>
@@ -151,6 +155,7 @@ details summary{font-family:var(--font-display);font-weight:800;cursor:pointer;f
     <button class="bigbtn" id="addReport">إضافة التقرير لليوم</button>
     <p class="day-status">المسودة محفوظة، لكنها مش داخلة في الإجمالي إلا لما تضيفها.</p>
     <div id="draftWarning" class="day-notice" hidden role="alert"></div>
+    <div id="reviewPanel" class="warn" hidden role="alert"></div>
   </section>
   <section class="card" id="reportsCard"><div class="row"><label>تقارير اليوم المضافة</label><span class="chip" id="reportCount">0 تقارير</span></div><div id="reportList"></div><div id="emptyReports" class="day-status">لسه مفيش تقارير مضافة لليوم ده.</div></section>
   <section class="card" id="summary" hidden></section>
@@ -228,7 +233,7 @@ function parseReport(text){
     // الوزن المنفصل يتبع عنوان الصنف السابق فقط، وكل سطر شوال مستقل.
     const weightOnly = line.match(/^(\d+(?:\.\d+)?)\s*(?:كيلو|كجم|كغ|kg)?$/i);
     if(weightOnly){
-      if(!weightHeading){ bad.push(line); return; }
+      if(!weightHeading){ bad.push({ line, reason:'رقم لوحده ومفيش صنف قبله يتبعه. اكتب اسم الصنف والمقاس في سطر فوقه.' }); return; }
       if(weightHeading.placeholder){
         const pos = entries.indexOf(weightHeading.placeholder);
         if(pos >= 0) entries.splice(pos, 1);
@@ -249,10 +254,10 @@ function parseReport(text){
       const mode = MODES[norm(toks[mi])];
       const left = toks.slice(0, mi).join(' ').trim(), right = toks.slice(mi + 1).join(' ').trim();
       const rm = right.match(/^(?:(\d+))?\s*(?:\.{2,}\s*(\d+))?$/);
-      if(!rm || !left){ bad.push(line); return; }
+      if(!rm || !left){ bad.push({ line, reason:'سطر فلنشة ناقص. لازم صنف قبل كلمة قائم/صافي، وعدد البكر بعدها.' }); return; }
       const sm = left.match(/^(\d+(?:\.\d+)?)\s*(سم|ج|مم)?\s*(.*)$/);
       const words = (sm ? sm[3] : left).split(' ').filter(Boolean);
-      if(!words.length){ bad.push(line); return; }
+      if(!words.length){ bad.push({ line, reason:'مفيش اسم صنف قبل كلمة قائم/صافي.' }); return; }
       const ic = splitItemColor(words) || genericItemColor(words);
       entries.push({ id:'e'+(++_id), kind:'flancha', size: sm ? sm[1] + (sm[2] || '') : '', sizeNum: sm ? parseFloat(sm[1]) : Infinity, unit: sm ? (sm[2] || '') : '',
         item:ic.item, color:pretty(ic.color), mode, value: rm[1] ? +rm[1] : null, sacks: rm[2] ? +rm[2] : 1, vtype:'reels', raw:line });
@@ -277,7 +282,7 @@ function parseReport(text){
       const base = { id:'e'+(++_id), size, sizeNum, unit, raw:line };
 
       if(vtype === 'weight' || vtype === 'rollcount'){
-        if(!words.length){ bad.push(line); return; }
+        if(!words.length){ bad.push({ line, reason:'مقاس ورقم من غير اسم صنف. اكتب اسم الصنف في السطر.' }); return; }
         const ic = splitItemColor(words) || genericItemColor(words);
         entries.push(Object.assign(base, { kind:'roll', item:ic.item, color:pretty(ic.color), value, vtype }));
         return;
@@ -290,7 +295,7 @@ function parseReport(text){
         else if(header && norm(words[0]) === 'خاص'){ item = header + ' خاص'; color = words.slice(1).join(' '); }
         else { color = words.join(' '); }
       }
-      if(!item){ bad.push(line); return; }
+      if(!item){ bad.push({ line, reason:'مقاس من غير اسم صنف معروف. اكتب اسم الصنف في نفس السطر أو عنوان صنف في سطر فوقه.' }); return; }
       const carton = Object.assign(base, { kind:'carton', item, color:pretty(color), value, vtype:'count' });
       entries.push(carton);
       if(value == null){
@@ -543,22 +548,41 @@ function createDayStore(storage){
     $('emptyReports').hidden=!!reports.length;
     $('reportList').innerHTML=reports.map((p,i)=>`<div class="grp"><div class="row"><b>تقرير ${i+1}</b><button class="mini" data-remove="${esc(p.id)}">حذف</button></div><details><summary style="font-size:13px">عرض التقرير</summary><pre style="white-space:pre-wrap;max-height:220px;overflow:auto;font:inherit">${esc(p.text)}</pre></details></div>`).join('');
   }
-  $('addReport').addEventListener('click',()=>{
+  function hideReview(){ const p=$('reviewPanel'); p.hidden=true; p.innerHTML=''; }
+  function showReview(result){
+    const panel=$('reviewPanel');
+    const badRows=result.bad.map(b=>{
+      const t=typeof b==='string'?b:b.line, r=typeof b==='string'?'':b.reason;
+      return `<div class="rev-line"><span class="rev-text">${esc(t)}</span>${r?`<span class="rev-reason">${esc(r)}</span>`:''}</div>`;
+    }).join('');
+    const missing=result.entries.filter(e=>e.value==null);
+    const missRows=missing.map(e=>`<div class="rev-line"><span class="rev-text">${esc(rowLabel(e))}</span><span class="rev-reason">${e.kind==='order'?'سطر طلبية من غير رقم':'بند من غير عدد أو وزن'} — مش هيتحسب في الإجمالي.</span></div>`).join('');
+    let html='<b>فيه سطور محتاجة مراجعة قبل الإضافة</b>';
+    if(result.bad.length) html+=`<div class="rev-sec">سطور مش مفهومة (${result.bad.length}) — مش هتدخل الإجمالي:</div>${badRows}`;
+    if(missing.length) html+=`<div class="rev-sec">بنود من غير عدد أو وزن (${missing.length}):</div>${missRows}`;
+    html+='<div class="day-status" style="margin-top:8px">عدّل السطور دي في المسودة فوق وبعدين دوس "إضافة التقرير لليوم" تاني. الإجمالي هيحسب البنود المفهومة فقط.</div>';
+    html+='<div class="day-tools" style="margin-top:8px"><button class="mini" id="revAdd">أضف زي ما هو</button><button class="mini" id="revBack">رجوع أعدّل المسودة</button></div>';
+    panel.innerHTML=html; panel.hidden=false;
+    $('revAdd').onclick=()=>addFlow(true);
+    $('revBack').onclick=()=>{ hideReview(); $('src').focus(); };
+    panel.scrollIntoView({block:'nearest'});
+  }
+  $('addReport').addEventListener('click',()=>addFlow(false));
+  function addFlow(skipReview){
     checkMidnight();clearTimeout(debounce);
     if(!archiveReady || !saveDraft())return;
     const text=$('src').value;
     const warning=$('draftWarning');warning.hidden=true;
     if(!text.trim()){toast('الصق تقرير الأول');return;}
     const result=parseReport(text);
-    if(!result.entries.length){warning.hidden=false;warning.textContent='التقرير مفيهوش بنود مفهومة. راجعه قبل الإضافة.';return;}
-    if(result.bad.length || result.entries.some(e=>e.value==null)){
-      if(!confirm('فيه سطور أو بنود ناقصة في التقرير. تضيفه للمراجعة؟ الإجمالي هيحسب البنود المفهومة فقط.'))return;
-    }
+    if(!result.entries.length){hideReview();warning.hidden=false;warning.textContent='التقرير مفيهوش بنود مفهومة. راجعه قبل الإضافة.';return;}
+    if(!skipReview && (result.bad.length || result.entries.some(e=>e.value==null))){ showReview(result); return; }
+    hideReview();
     const duplicate=(archive.days[selectedDay]?.reports || []).some(p=>reportFingerprint(p.text)===reportFingerprint(text));
     if(duplicate && !confirm('التقرير ده متضاف قبل كده في نفس اليوم. إضافته تاني هتضاعف إنتاجه في المجموع. تضيفه تاني فعلاً؟')){warning.hidden=false;warning.textContent='لم نضف التقرير المكرر. المسودة موجودة للمراجعة.';return;}
     try{archive=dayStore.add(selectedDay,text,duplicate);$('src').value='';idx=0;run();renderDays();toast('اتضاف التقرير لإجمالي اليوم');}
     catch(e){storageProblem('التقرير لم يضف. احتفظ بالمسودة وحاول بعد التأكد من مساحة الحفظ.');}
-  });
+  }
   $('reportList').addEventListener('click',event=>{
     const button=event.target.closest('[data-remove]');if(!button)return;
     if(!confirm('تحذف التقرير ده من اليوم؟ هيتشال وزنه وعدده من الإجمالي. نزّل نسخة أمان لو هتحتاجه بعدين.'))return;
@@ -612,7 +636,7 @@ function createDayStore(storage){
     if(count('ribbon')) chips += `<span class="chip plum">شرائط ${count('ribbon')}</span>`;
     const miss = flat.filter(e => e.value == null && e.kind !== 'order').length;
     let warn = '';
-    if(bad.length) warn += `<div class="warn"><b>سطور مش مفهومة (${bad.length}):</b>${bad.map(l => `<div>${esc(l)}</div>`).join('')}</div>`;
+    if(bad.length) warn += `<div class="warn"><b>سطور مش مفهومة (${bad.length}):</b>${bad.map(b => { const t = typeof b === 'string' ? b : b.line; const r = typeof b === 'string' ? '' : b.reason; return `<div>${esc(t)}${r ? ` — ${esc(r)}` : ''}</div>`; }).join('')}</div>`;
     if(miss) warn += `<div class="warn"><b>بنود من غير عدد أو وزن (${miss}):</b> هتظهر "—" في شاشة العرض.</div>`;
     $('summary').innerHTML = `<div class="chips">${chips}</div>${warn}`;
 
@@ -714,7 +738,7 @@ function createDayStore(storage){
 
   /* ---------- أحداث ---------- */
   let debounce;
-  $('src').addEventListener('beforeinput', checkMidnight); $('src').addEventListener('input', () => { $('draftWarning').hidden=true; saveDraft(); clearTimeout(debounce); debounce = setTimeout(run, 250); });
+  $('src').addEventListener('beforeinput', checkMidnight); $('src').addEventListener('input', () => { $('draftWarning').hidden=true; hideReview(); saveDraft(); clearTimeout(debounce); debounce = setTimeout(run, 250); });
   $('btnPaste').addEventListener('click', async () => {
     try { const t = await navigator.clipboard.readText(); if(t){ $('src').value = t; lsSet(KEY_POS, '0'); run(); toast('اتلصق واتّرتب'); return; } } catch(e){}
     $('src').focus(); toast('اضغط ضغطة طويلة في الخانة واختار لصق');
@@ -744,3 +768,4 @@ function createDayStore(storage){
 </script>
 </body>
 </html>
+
